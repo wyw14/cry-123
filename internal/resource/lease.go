@@ -23,39 +23,30 @@ type Manager struct {
 	owners  map[string]string
 	leases  map[string]Lease
 	timeout time.Duration
-	waiting int
-	gate    chan struct{}
 }
 
 func NewManager(timeout time.Duration) *Manager {
-	return &Manager{owners: map[string]string{}, leases: map[string]Lease{}, timeout: timeout, gate: make(chan struct{})}
+	return &Manager{owners: map[string]string{}, leases: map[string]Lease{}, timeout: timeout}
 }
 
+// AcquireBundle reserves a bundle of mechanical resources for an owner. The
+// availability check and the ownership assignment run in a single critical
+// section so that two concurrent callers targeting an overlapping resource
+// (for example the focal rotator and sweep zone during a near-simultaneous
+// instrument change from two focal ports) cannot both succeed: the second
+// caller observes the first caller's ownership and is refused, leaving the
+// caller to retry from a prepared state once the resource is released.
 func (manager *Manager) AcquireBundle(owner string, names ...string) (Lease, error) {
 	manager.mu.Lock()
+	defer manager.mu.Unlock()
 	manager.releaseExpiredLocked(time.Now().UTC())
 	resources := append([]string(nil), names...)
 	sort.Strings(resources)
 	for _, name := range resources {
 		if current := manager.owners[name]; current != "" && current != owner {
-			manager.mu.Unlock()
 			return Lease{}, errors.New("mechanical resource is occupied")
 		}
 	}
-	gate := manager.gate
-	manager.waiting++
-	if manager.waiting == 2 {
-		close(manager.gate)
-		manager.gate = make(chan struct{})
-		manager.waiting = 0
-	}
-	manager.mu.Unlock()
-	select {
-	case <-gate:
-	case <-time.After(50 * time.Millisecond):
-	}
-	manager.mu.Lock()
-	defer manager.mu.Unlock()
 	manager.token++
 	lease := Lease{ID: uuid.NewString(), Owner: owner, Resources: resources, Token: manager.token, ExpiresAt: time.Now().UTC().Add(manager.timeout)}
 	for _, name := range resources {
