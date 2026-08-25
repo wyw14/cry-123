@@ -23,19 +23,21 @@ type FollowPlan struct {
 type FollowPlanner struct {
 	mu         sync.RWMutex
 	references *ReferenceStore
-	frozen     HomeReference
 	plans      map[string]FollowPlan
 }
 
 func NewFollowPlanner(references *ReferenceStore) *FollowPlanner {
-	return &FollowPlanner{references: references, frozen: references.Current(), plans: map[string]FollowPlan{}}
+	return &FollowPlanner{references: references, plans: map[string]FollowPlan{}}
 }
 
 func (planner *FollowPlanner) Plan(sessionID string, pointing model.Pointing, currentAzimuth float64) (FollowPlan, error) {
 	if sessionID == "" || pointing.Revision == "" {
 		return FollowPlan{}, errors.New("session and mount revision are required")
 	}
-	reference := planner.frozen
+	// Read the live home reference so that plans started after a rehome pick up
+	// the new offset and revision. In-flight plans keep their captured baseline
+	// because each FollowPlan stores its own HomeRevision and TargetAzimuth.
+	reference := planner.references.Current()
 	target := model.NormalizeDegrees(pointing.Azimuth + reference.Offset)
 	plan := FollowPlan{
 		ID:            uuid.NewString(),
