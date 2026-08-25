@@ -15,6 +15,14 @@ func CaptureDome(state dome.State) DomeSnapshot {
 }
 
 func RestoreDomeAfterSession(controller *dome.Controller, snapshot DomeSnapshot) bool {
+	current := controller.State()
+	if current.Shutter == "closed" && current.Latched {
+		// The dome has been safed (for example by a rain safing sequence that
+		// closed and latched it). Safe stowage must take precedence over the
+		// ordinary session-cleanup restore, which would otherwise reopen the
+		// shutter via RestoreMode and return the dome to a dangerous state.
+		return false
+	}
 	if snapshot.ExpectedOwner != "" {
 		controller.RestoreMode(snapshot.Mode, snapshot.Owner)
 		return true
