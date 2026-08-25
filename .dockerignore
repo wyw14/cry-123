@@ -1,0 +1,6 @@
+.git
+.claude
+data
+*.jsonl
+*.log
+.verification-cache
