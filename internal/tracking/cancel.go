@@ -12,6 +12,7 @@ func (manager *Manager) Cancel(sessionID string, reason string) (Session, error)
 	if !exists {
 		return Session{}, errors.New("tracking session not found")
 	}
+	manager.guider.Stop(sessionID)
 	manager.mu.Lock()
 	session := manager.sessions[sessionID]
 	session.State = "cancelled"
