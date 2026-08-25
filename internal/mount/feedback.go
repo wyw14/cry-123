@@ -2,6 +2,7 @@ package mount
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/wyw14/cry-123/internal/model"
@@ -12,6 +13,14 @@ func (controller *Controller) ApplyFeedback(feedback model.Feedback) (bool, erro
 	defer controller.mu.Unlock()
 	if feedback.ReceivedAt.IsZero() {
 		feedback.ReceivedAt = time.Now().UTC()
+	}
+	// A feedback sample is only valid for the motion command it was generated
+	// against. Once the operator retargets, Slew bumps the generation and a
+	// late "at target" message from the superseded command must not be allowed
+	// to mark the new target as arrived. Reject the stale sample instead of
+	// letting it complete a motion it does not belong to.
+	if feedback.Generation != controller.state.Generation {
+		return false, fmt.Errorf("mount feedback generation %d does not match current motion generation %d", feedback.Generation, controller.state.Generation)
 	}
 	switch feedback.Axis {
 	case model.Azimuth:
